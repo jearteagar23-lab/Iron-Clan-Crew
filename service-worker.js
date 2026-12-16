@@ -1,5 +1,24 @@
-const CACHE='iron-clan-tools-v1-3';
-const ASSETS=['./','index.html','logo.jpg','manifest.webmanifest','icon-192.png','icon-512.png'];
-self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)))});
-self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
-self.addEventListener('fetch',e=>e.respondWith(fetch(e.request).then(r=>{let copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy));return r}).catch(()=>caches.match(e.request))));
+const CACHE='iron-clan-tools-v1-4';
+const ASSETS=['./','index.html','logo.jpg','manifest.webmanifest','icon-192.png','icon-512.png','pdf-lib.min.js','plan-pdf.js'];
+self.addEventListener('install',event=>{
+  self.skipWaiting();
+  event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)));
+});
+self.addEventListener('activate',event=>{
+  event.waitUntil(caches.keys().then(keys=>Promise.all(keys
+    .filter(key=>key.startsWith('iron-clan-tools-')&&key!==CACHE).map(key=>caches.delete(key))))
+    .then(()=>self.clients.claim()));
+});
+self.addEventListener('fetch',event=>{
+  const request=event.request;
+  if(request.method!=='GET'||new URL(request.url).origin!==self.location.origin)return;
+  event.respondWith(fetch(request).catch(async ()=>{
+    const cached=await caches.match(request);
+    if(cached)return cached;
+    if(request.mode==='navigate'){
+      const home=await caches.match(new URL('./',self.registration.scope).href);
+      if(home)return home;
+    }
+    return Response.error();
+  }));
+});
