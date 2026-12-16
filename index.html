@@ -90,6 +90,9 @@ button.secondary{background:#222;color:#fff;border:1px solid #3c3c3c}
 .food-selectors label{margin:0 0 5px;font-size:12px;color:var(--muted)}
 .food-selectors select{padding:10px;font-size:13px}
 .custom-food{background:#101010;border:1px dashed #414141;border-radius:12px;padding:12px;margin-top:10px}
+.export-panel{margin-top:22px;padding:16px;background:#171717;border:1px solid #3d4a29;border-radius:14px}
+.export-panel h3{margin:0 0 4px}.export-panel label{margin-top:10px}.export-panel .note{margin:5px 0}
+.export-panel #pdfStatus{margin:8px 0 0}.export-panel button:disabled{opacity:.55;cursor:wait}
 .pct-bar{height:7px;background:#252525;border-radius:999px;overflow:hidden;margin:10px 0}
 .pct-bar span{height:100%;display:block;background:var(--lime);border-radius:999px}
 .daily-split{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
@@ -198,11 +201,23 @@ button.secondary{background:#222;color:#fff;border:1px solid #3c3c3c}
             <div class="macro"><span>Agua</span><b><span id="mWater">0</span> L</b></div>
           </div>
           <div id="mDetail" class="box"></div>
+          <section class="export-panel no-print" aria-labelledby="pdfHeading">
+            <h3 id="pdfHeading" class="accent">Plan PDF para clientes</h3>
+            <p class="note">Descarga una hoja horizontal con las metas del día y el reparto por comidas.</p>
+            <div class="row">
+              <div><label for="pdfClient">Nombre del cliente</label><input id="pdfClient" type="text" maxlength="70" autocomplete="off" placeholder="Opcional"></div>
+              <div><label for="pdfMode">Qué incluir</label><select id="pdfMode">
+                <option value="options">Las 3 opciones de cada comida</option>
+                <option value="custom">Mis combinaciones seleccionadas</option>
+              </select></div>
+            </div>
+            <button class="primary" type="button" id="pdfDownload">DESCARGAR PLAN PDF</button>
+            <p id="pdfStatus" class="note" role="status" aria-live="polite"></p>
+          </section>
           <h3>Reparto por comidas</h3>
           <div id="dailySplit" class="daily-split"></div>
           <p class="note">Cada comida incluye tres propuestas y un selector para cambiar proteína, carbohidrato o grasa por productos habituales del mercado peruano.</p>
           <div id="mMeals"></div>
-          <button class="secondary no-print" onclick="window.print()">GUARDAR EN PDF</button>
         </div>
       </div>
     </div>
@@ -272,10 +287,13 @@ button.secondary{background:#222;color:#fff;border:1px solid #3c3c3c}
 
 <div class="footer">IRON CLAN CREW · DISCIPLINA REAL</div>
 
+<script src="pdf-lib.min.js" defer></script>
+<script src="plan-pdf.js" defer></script>
 <script>
 (function(){
 "use strict";
 var PROFILE_KEY="ironClanProfileV1";
+var exportPlan=null;
 function n(id){return parseFloat(String(document.getElementById(id).value).replace(",", "."))}
 function t(id,v){var el=document.getElementById(id);if(el)el.textContent=v}
 function getProfile(){try{return JSON.parse(localStorage.getItem(PROFILE_KEY)||"null")}catch(e){return null}}
@@ -345,10 +363,9 @@ function renderCustomMeal(index,pTarget,cTarget,fTarget){
   var pGram=gramsFor(pFood,pTarget,"proteins");
   var cGram=gramsFor(cFood,cTarget,"carbs");
   var fGram=gramsFor(fFood,fTarget,"fats");
-  document.getElementById("custom-"+index).innerHTML=
-    "<strong>Tu combinación:</strong><br>"+
-    pGram+" g de "+pFood+" + "+cGram+" g de "+cFood+" + "+fGram+" g de "+fFood+
-    " + verduras libres.";
+  var combination=pGram+" g de "+pFood+" + "+cGram+" g de "+cFood+" + "+fGram+" g de "+fFood+" + verduras.";
+  if(exportPlan && exportPlan.meals[index]) exportPlan.meals[index].custom=combination;
+  document.getElementById("custom-"+index).innerHTML="<strong>Tu combinación:</strong><br>"+combination;
 }
 function bindMealSelectors(index,p,c,f){
   ["protein-","carb-","fat-"].forEach(function(prefix){
@@ -387,6 +404,9 @@ document.getElementById("macroForm").addEventListener("submit",function(e){
   var sex=document.getElementById("mSexo").value,age=n("mEdad"),w=n("mPeso"),h=n("mAltura"),act=n("mActividad"),
       goal=document.getElementById("mObjetivo").value,f=n("mFactor"),meals=parseInt(document.getElementById("mComidas").value,10);
   if(!isFinite(age)||!isFinite(w)||!isFinite(h)||age<18||age>90||w<35||w>250||h<130||h>220){
+    exportPlan=null;
+    document.getElementById("mResult").classList.add("hidden");
+    document.getElementById("mInitial").classList.remove("hidden");
     err.textContent="Revisa edad, peso y estatura.";err.classList.remove("hidden");return;
   }
   saveProfile({sexo:sex,edad:age,peso:w,altura:h,actividad:act,objetivo:goal,factor:f,comidas:meals});
@@ -407,10 +427,12 @@ document.getElementById("macroForm").addEventListener("submit",function(e){
     "<div><b>"+proteinPct+"%</b>Proteína</div><div><b>"+fatPct+"%</b>Grasas</div><div><b>"+carbPct+"%</b>Carbohidratos</div>";
   var dist={3:[30,40,30],4:[25,30,20,25],5:[20,15,30,15,20],6:[18,12,28,12,15,15]};
   var names={3:["Desayuno","Almuerzo","Cena"],4:["Desayuno","Almuerzo","Snack","Cena"],5:["Desayuno","Media mañana","Almuerzo","Merienda","Cena"],6:["Desayuno","Media mañana","Almuerzo","Preentreno","Postentreno","Cena"]};
+  exportPlan={goal:labelGoal(goal),kcal:Math.round(cal),p:Math.round(prot),c:Math.round(carb),f:Math.round(fat),meals:[]};
   var box=document.getElementById("mMeals");box.innerHTML="";
   dist[meals].forEach(function(pct,idx){
     var pTarget=Math.round(prot*pct/100),fTarget=Math.round(fat*pct/100),cTarget=Math.round(carb*pct/100),kTarget=Math.round(cal*pct/100);
     var label=names[meals][idx],opts=mealOptions(idx,label,pTarget,cTarget,fTarget);
+    exportPlan.meals.push({label:label,pct:pct,kcal:kTarget,p:pTarget,c:cTarget,f:fTarget,options:opts});
     var d=document.createElement("div");d.className="meal-card";
     d.innerHTML="<div class='meal-head'><h4>"+label+"</h4><span class='meal-pct'>"+pct+"%</span></div>"+
       "<div class='pct-bar'><span style='width:"+pct+"%'></span></div>"+
@@ -428,7 +450,34 @@ document.getElementById("macroForm").addEventListener("submit",function(e){
     bindMealSelectors(idx,pTarget,cTarget,fTarget);
   });
   document.getElementById("mInitial").classList.add("hidden");document.getElementById("mResult").classList.remove("hidden");
+  t("pdfStatus","");
   calculateIMC(false);calculateWater(false);
+});
+document.getElementById("macroForm").addEventListener("input",function(){
+  if(!exportPlan)return;
+  exportPlan=null;
+  t("pdfStatus","Cambiaste datos del cálculo. Pulsa CALCULAR para actualizar el PDF.");
+});
+document.getElementById("pdfDownload").addEventListener("click",async function(){
+  if(!exportPlan){t("pdfStatus","Pulsa CALCULAR para actualizar el PDF.");return;}
+  var button=this;
+  button.disabled=true;
+  t("pdfStatus","Preparando el PDF…");
+  try{
+    var client=document.getElementById("pdfClient").value.trim();
+    var mode=document.getElementById("pdfMode").value;
+    var bytes=await window.IronClanPlanPDF.build(exportPlan,{client:client,mode:mode,date:new Date()});
+    var file=new Blob([bytes],{type:"application/pdf"});
+    var url=URL.createObjectURL(file);
+    var link=document.createElement("a");
+    link.href=url;link.download=window.IronClanPlanPDF.filename(client);
+    document.body.appendChild(link);link.click();link.remove();
+    setTimeout(function(){URL.revokeObjectURL(url)},60000);
+    t("pdfStatus","PDF listo. Si Safari lo abre, usa Compartir para guardarlo o enviarlo.");
+  }catch(err){
+    console.error("Iron Clan: no se pudo generar el PDF",err);
+    t("pdfStatus","No se pudo generar el PDF. Recarga la app y vuelve a intentarlo.");
+  }finally{button.disabled=false;}
 });
 function calculateIMC(showMissing){
   var p=getProfile();if(!p){if(showMissing)alert("Primero registra tus datos en Macros.");return}
