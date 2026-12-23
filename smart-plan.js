@@ -138,9 +138,9 @@ const output=$("sp-day-view"), clientsAPI=global.IronClanClients;
 let plan=null, selectedDay=0, dirty=false, currentId=null, baseline=null, openedHistory=false;
 const create=(tag,text,cls)=>{let el=document.createElement(tag);if(text!=null)el.textContent=text;if(cls)el.className=cls;return el;};
 const append=(el,...children)=>{children.forEach(c=>el.append(c));return el;};
-const val=id=>$(id).value, num=id=>Number(val(id));
-function readProfile(){return {name:val("sp-name").trim(),age:num("sp-age"),sex:val("sp-sex"),weight:num("sp-weight"),height:num("sp-height"),activity:num("sp-activity"),goal:val("sp-goal"),level:val("sp-level"),weeks:num("sp-weeks"),days:[...form.querySelectorAll("fieldset input:checked")].map(e=>Number(e.value)).sort((a,b)=>a-b),time:val("sp-time"),minutes:num("sp-minutes"),food:val("sp-food"),risk:val("sp-risk"),fat:val("sp-fat"),muscle:val("sp-muscle"),nutri:val("sp-nutri")};}
-function populate(p){let map={name:"name",age:"age",sex:"sex",weight:"weight",height:"height",activity:"activity",goal:"goal",level:"level",weeks:"weeks",time:"time",minutes:"minutes",food:"food",risk:"risk",fat:"fat",muscle:"muscle",nutri:"nutri"};Object.entries(map).forEach(([k,v])=>{if(p[k]!=null)$("sp-"+v).value=p[k];});if(p.days)form.querySelectorAll("fieldset input").forEach(e=>e.checked=p.days.includes(Number(e.value)));}
+const val=id=>$(id)?.value??"", num=id=>Number(val(id));
+function readProfile(){return {name:val("sp-name").trim(),age:num("sp-age"),sex:val("sp-sex"),weight:num("sp-weight"),height:num("sp-height"),activity:num("sp-activity"),goal:val("sp-goal"),level:val("sp-level"),weeks:num("sp-weeks"),days:[...form.querySelectorAll("fieldset input:checked")].map(e=>Number(e.value)).sort((a,b)=>a-b),time:val("sp-time"),minutes:num("sp-minutes"),food:val("sp-food"),risk:val("sp-risk"),fat:val("sp-fat"),muscle:val("sp-muscle"),visceral:val("sp-visceral"),nutri:val("sp-nutri")};}
+function populate(p){let map={name:"name",age:"age",sex:"sex",weight:"weight",height:"height",activity:"activity",goal:"goal",level:"level",weeks:"weeks",time:"time",minutes:"minutes",food:"food",risk:"risk",fat:"fat",muscle:"muscle",visceral:"visceral",nutri:"nutri"};Object.entries(map).forEach(([k,v])=>{if(p[k]!=null&&$("sp-"+v))$("sp-"+v).value=p[k];});if(p.days)form.querySelectorAll("fieldset input").forEach(e=>e.checked=p.days.includes(Number(e.value)));}
 function note(msg){$("sp-status").textContent=msg;}
 function setDirty(){if(plan){dirty=true;$("sp-export").classList.add("hidden");$("sp-actions").classList.add("hidden");note("");$("sp-summary").textContent="El perfil cambió. Genera los planes para actualizar la propuesta.";output.replaceChildren();}}
 form.addEventListener("input",setDirty);
@@ -162,10 +162,12 @@ form.addEventListener("submit",e=>{e.preventDefault();let p=readProfile();try{
  if(currentId&&plan&&p.name!==plan.profile.name){currentId=null;baseline=null;openedHistory=false;}
  plan=generated;dirty=false;selectedDay=p.days[0];$("sp-error").classList.add("hidden");render();
  }catch(err){$("sp-error").textContent=err.message;$("sp-error").classList.remove("hidden");}});
+function compositionText(p){return [["Grasa corporal",p.fat,"%"],["Masa muscular",p.muscle,"%"],["Grasa visceral",p.visceral,""]].filter(([,v])=>v!==undefined&&v!==null&&String(v).trim()!=="").map(([label,v,unit])=>label+": "+v+unit).join(" · ");}
 function render(){
  let p=plan.profile, sum=$("sp-summary");sum.replaceChildren();$("sp-refresh-nutrition").classList.remove("hidden");
  $("sp-client-context").textContent=openedHistory?"Versión anterior abierta. Si guardas, se conserva el historial.":currentId?"Ficha existente · guarda para registrar cambios.":"Nueva ficha · guarda para añadirla a Mis clientes.";
  append(sum,create("p",p.name+" · "+p.age+" años · "+p.weight+" kg · "+p.height+" cm", "note"));
+ if(compositionText(p))sum.append(create("p",compositionText(p)+" (datos reportados)","note"));
  let stats=create("div",null,"smart-summary");
  [["Objetivo",GOALS[p.goal]],["Rutina",p.weeks+" semanas"],["Entrenamiento",p.days.length+" días/semana"],["Nutrición","Revisión a 30 días"]].forEach(([a,b])=>append(stats,append(create("div",null,"stat"),create("small",a),create("strong",b))));
  sum.append(stats);
@@ -229,7 +231,7 @@ function openRecord(record,version=null,initial=false){
  if(!validPlan(chosen)){ $("clients-status").textContent="Esta versión necesita revisión antes de abrirla.";return;}
  if(!initial&&!canLeave())return;
  currentId=record.id;plan=clientsAPI.clone(chosen);baseline=JSON.stringify(record.plan);openedHistory=!!version;dirty=false;selectedDay=plan.profile.days[0];
- populate(plan.profile);$("sp-error").classList.add("hidden");render();
+ populate({fat:"",muscle:"",visceral:"",nutri:"",...plan.profile});$("sp-error").classList.add("hidden");render();
  if(!initial){goSection("smartplan");note(version?"Versión anterior abierta; todavía no se ha modificado la ficha vigente.":"Ficha recuperada de Mis clientes.");}
 }
 function newClient(){
@@ -249,6 +251,7 @@ function renderDirectory(){
  for(const record of matches){
   let p=record.plan.profile,dates=clientsAPI.dates(record.plan),card=create("article",null,"client-item"),meta=create("div",null,"client-meta");
   append(card,create("h3",p.name),create("p",p.age+" años · "+p.weight+" kg · "+p.height+" cm","note"));
+  if(compositionText(p))card.append(create("p",compositionText(p),"note"));
   [GOALS[p.goal]||p.goal,p.days.length+" días/semana",p.weeks+" semanas",LEVELS[p.level]||p.level].forEach(t=>meta.append(create("span",t)));card.append(meta);
   let schedule=create("div",null,"client-dates");
   append(schedule,append(create("div"),create("strong","Rutina vigente"),create("span",dateLabel(dates.trainingStart)+" — "+dateLabel(dates.trainingEnd))),append(create("div"),create("strong","Revisión nutricional"),create("span",dateLabel(dates.nutritionReview)+(dates.nutritionReview&&new Date(dates.nutritionReview)<=new Date()?" · Pendiente":""))));card.append(schedule);
