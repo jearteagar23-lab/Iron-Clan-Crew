@@ -1,5 +1,5 @@
-const CACHE='iron-clan-tools-v1-4';
-const ASSETS=['./','index.html','logo.jpg','manifest.webmanifest','icon-192.png','icon-512.png','pdf-lib.min.js','plan-pdf.js'];
+const CACHE='iron-clan-tools-v1-5';
+const ASSETS=['./','index.html','logo.jpg','manifest.webmanifest','icon-192.png','icon-512.png','pdf-lib.min.js','plan-pdf.js','smart-catalog.js','smart-plan.js','smart-plan.css'];
 self.addEventListener('install',event=>{
   self.skipWaiting();
   event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)));
