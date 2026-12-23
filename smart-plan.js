@@ -139,8 +139,8 @@ let plan=null, selectedDay=0, dirty=false, currentId=null, baseline=null, opened
 const create=(tag,text,cls)=>{let el=document.createElement(tag);if(text!=null)el.textContent=text;if(cls)el.className=cls;return el;};
 const append=(el,...children)=>{children.forEach(c=>el.append(c));return el;};
 const val=id=>$(id)?.value??"", num=id=>Number(val(id));
-function readProfile(){return {name:val("sp-name").trim(),age:num("sp-age"),sex:val("sp-sex"),weight:num("sp-weight"),height:num("sp-height"),activity:num("sp-activity"),goal:val("sp-goal"),level:val("sp-level"),weeks:num("sp-weeks"),days:[...form.querySelectorAll("fieldset input:checked")].map(e=>Number(e.value)).sort((a,b)=>a-b),time:val("sp-time"),minutes:num("sp-minutes"),food:val("sp-food"),risk:val("sp-risk"),fat:val("sp-fat"),muscle:val("sp-muscle"),visceral:val("sp-visceral"),nutri:val("sp-nutri")};}
-function populate(p){let map={name:"name",age:"age",sex:"sex",weight:"weight",height:"height",activity:"activity",goal:"goal",level:"level",weeks:"weeks",time:"time",minutes:"minutes",food:"food",risk:"risk",fat:"fat",muscle:"muscle",visceral:"visceral",nutri:"nutri"};Object.entries(map).forEach(([k,v])=>{if(p[k]!=null&&$("sp-"+v))$("sp-"+v).value=p[k];});if(p.days)form.querySelectorAll("fieldset input").forEach(e=>e.checked=p.days.includes(Number(e.value)));}
+function readProfile(){return {name:val("sp-name").trim(),age:num("sp-age"),sex:val("sp-sex"),weight:num("sp-weight"),height:num("sp-height"),activity:num("sp-activity"),goal:val("sp-goal"),level:val("sp-level"),weeks:num("sp-weeks"),days:[...form.querySelectorAll("fieldset input:checked")].map(e=>Number(e.value)).sort((a,b)=>a-b),time:val("sp-time"),minutes:num("sp-minutes"),food:val("sp-food"),risk:val("sp-risk"),fat:val("sp-fat"),muscle:val("sp-muscle"),visceral:val("sp-visceral"),date:val("sp-date"),musclekg:val("sp-musclekg"),fatkg:val("sp-fatkg"),lean:val("sp-lean"),bmr:val("sp-bmr"),bmi:val("sp-bmi"),nutri:val("sp-nutri")};}
+function populate(p){let map={name:"name",age:"age",sex:"sex",weight:"weight",height:"height",activity:"activity",goal:"goal",level:"level",weeks:"weeks",time:"time",minutes:"minutes",food:"food",risk:"risk",fat:"fat",muscle:"muscle",visceral:"visceral",date:"date",musclekg:"musclekg",fatkg:"fatkg",lean:"lean",bmr:"bmr",bmi:"bmi",nutri:"nutri"};Object.entries(map).forEach(([k,v])=>{if(p[k]!=null&&$("sp-"+v))$("sp-"+v).value=p[k];});if(p.days)form.querySelectorAll("fieldset input").forEach(e=>e.checked=p.days.includes(Number(e.value)));}
 function note(msg){$("sp-status").textContent=msg;}
 function setDirty(){if(plan){dirty=true;$("sp-export").classList.add("hidden");$("sp-actions").classList.add("hidden");note("");$("sp-summary").textContent="El perfil cambió. Genera los planes para actualizar la propuesta.";output.replaceChildren();}}
 form.addEventListener("input",setDirty);
@@ -162,7 +162,7 @@ form.addEventListener("submit",e=>{e.preventDefault();let p=readProfile();try{
  if(currentId&&plan&&p.name!==plan.profile.name){currentId=null;baseline=null;openedHistory=false;}
  plan=generated;dirty=false;selectedDay=p.days[0];$("sp-error").classList.add("hidden");render();
  }catch(err){$("sp-error").textContent=err.message;$("sp-error").classList.remove("hidden");}});
-function compositionText(p){return [["Grasa corporal",p.fat,"%"],["Masa muscular",p.muscle,"%"],["Grasa visceral",p.visceral,""]].filter(([,v])=>v!==undefined&&v!==null&&String(v).trim()!=="").map(([label,v,unit])=>label+": "+v+unit).join(" · ");}
+function compositionText(p){return [["Grasa corporal",p.fat,"%"],["Masa muscular",p.muscle,"%"],["Grasa visceral",p.visceral,""],["Músculo esquelético",p.musclekg," kg"],["Masa grasa",p.fatkg," kg"],["Masa libre de grasa",p.lean," kg"],["Metabolismo basal",p.bmr," kcal/día"],["IMC reportado",p.bmi,""],["Evaluación",p.date,""]].filter(([,v])=>v!==undefined&&v!==null&&String(v).trim()!=="").map(([label,v,unit])=>label+": "+v+unit).join(" · ");}
 function render(){
  let p=plan.profile, sum=$("sp-summary");sum.replaceChildren();$("sp-refresh-nutrition").classList.remove("hidden");
  $("sp-client-context").textContent=openedHistory?"Versión anterior abierta. Si guardas, se conserva el historial.":currentId?"Ficha existente · guarda para registrar cambios.":"Nueva ficha · guarda para añadirla a Mis clientes.";
@@ -230,13 +230,13 @@ function openRecord(record,version=null,initial=false){
  const chosen=version?version.plan:record.plan;
  if(!validPlan(chosen)){ $("clients-status").textContent="Esta versión necesita revisión antes de abrirla.";return;}
  if(!initial&&!canLeave())return;
- currentId=record.id;plan=clientsAPI.clone(chosen);baseline=JSON.stringify(record.plan);openedHistory=!!version;dirty=false;selectedDay=plan.profile.days[0];
- populate({fat:"",muscle:"",visceral:"",nutri:"",...plan.profile});$("sp-error").classList.add("hidden");render();
+ global.IronClanBio?.reset();currentId=record.id;plan=clientsAPI.clone(chosen);baseline=JSON.stringify(record.plan);openedHistory=!!version;dirty=false;selectedDay=plan.profile.days[0];
+ populate({fat:"",muscle:"",visceral:"",date:"",musclekg:"",fatkg:"",lean:"",bmr:"",bmi:"",nutri:"",...plan.profile});$("sp-error").classList.add("hidden");render();
  if(!initial){goSection("smartplan");note(version?"Versión anterior abierta; todavía no se ha modificado la ficha vigente.":"Ficha recuperada de Mis clientes.");}
 }
 function newClient(){
  if(!canLeave())return;
- plan=null;currentId=null;baseline=null;openedHistory=false;dirty=false;selectedDay=0;form.reset();
+ plan=null;currentId=null;baseline=null;openedHistory=false;dirty=false;selectedDay=0;form.reset();global.IronClanBio?.reset();
  $("sp-client-context").textContent="Nueva ficha, todavía no guardada."; $("sp-refresh-nutrition").classList.add("hidden");
  $("sp-error").classList.add("hidden");$("sp-summary").replaceChildren();output.replaceChildren();$("sp-actions").classList.add("hidden");$("sp-export").classList.add("hidden");note("");goSection("smartplan");
 }
@@ -265,6 +265,7 @@ function renderDirectory(){
   let history=create("details",null,"client-history");history.append(create("summary","Historial ("+record.history.length+" "+(record.history.length===1?"versión anterior":"versiones anteriores")+")"));
   if(!record.history.length)history.append(create("p","Las versiones anteriores se guardarán automáticamente cuando actualices esta ficha.","note"));
   record.history.forEach((v,i)=>{let row=create("div",null,"history-row"),btn=create("button","ABRIR VERSIÓN","smart-small");btn.type="button";btn.onclick=()=>openRecord(record,v);append(row,create("span",dateLabel(v.savedAt)+" · "+(GOALS[v.plan.profile.goal]||v.plan.profile.goal)+" · "+v.plan.profile.weight+" kg"),btn);history.append(row);});card.append(history);
+  if(global.IronClanBio?.comparison) {const comparison=global.IronClanBio.comparison(record);if(comparison)card.append(comparison);}
   list.append(card);
  }
 }
