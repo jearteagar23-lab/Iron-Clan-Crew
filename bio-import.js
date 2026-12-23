@@ -34,6 +34,8 @@ function parse(raw){
      const data=original[i+1]||"",m=data.match(/^(.+?)\s*(\d{3}(?:[.,]\d+)?)\s*cm\s+(\d{2})\s+(femenino|masculino|mujer|hombre)/i);
      if(m){put("name",m[1].replace(/[\s:]+$/,""));put("height",m[2].replace(",","."));put("age",m[3]);put("sex",/femenino|mujer/i.test(m[4])?"m":"h");}
    }
+   const header=original[i].match(/^([\p{L}][\p{L}\s.'’-]+?)\s*(\d{1,3}(?:[.,]\d+)?)\s*cm\s+(\d{2})\s+(femenino|masculino|mujer|hombre)\b/iu);
+   if(header){put("name",header[1].trim());put("height",header[2].replace(",","."));put("age",header[3]);}
    const name=original[i].match(/^(?:nombre(?:s)?(?: y apellidos)?|paciente|cliente)\s*:\s*([^\d]+)$/i);if(name)put("name",name[1].trim());
  }
  if(/\bfemenino\b|\bmujer\b/.test(full)&&!/\bmasculino\b|\bhombre\b/.test(full))put("sex","m");
@@ -49,6 +51,22 @@ function parse(raw){
  metric("lean",/^(?:peso sin grasa|masa libre de grasa|masa magra|ffm)\b/,{unit:"kg"});
  metric("bmr",/^(?:tasa metabolica basal|metabolismo basal|bmr)\b/,{unit:"kcal"});
  metric("bmi",/^(?:imc|bmi|indice de masa corporal)\b/,{unit:"kg/m2"});
+ // A second, layout-aware reading uses labeled crops from the original document.
+ const zones={}, backup={};
+ for(const line of original){const m=line.match(/^FIT(2?)_(HEADER|WEIGHT|MUSCLEKG|FATKG|FAT|BMI|LEAN|BMR|VISCERAL|HISTORYWEIGHT|HISTORYMUSCLE|HISTORYFAT)\s*[:;]\s*(.*)$/i);if(m)(m[1]?backup:zones)[m[2].toUpperCase()]=m[3];}
+ function zoneNumber(key,zone){for(const s of [zones[zone],key==="bmr"?null:backup[zone]]){if(!s)continue;const n=nums(s);if(n.length!==1)continue;let v=n[0];if(["weight","musclekg","fatkg","lean"].includes(key)&&!valid(key,v)&&Number.isInteger(v)&&v>=100&&v<=2500)v/=10;if(valid(key,v)&&!(key==="visceral"&&(out.visceral||v>30))){out[key]=String(v);return;}}}
+ if(zones.HEADER||backup.HEADER){
+  const m=(zones.HEADER||backup.HEADER).match(/^(.+?)\s+(\d{2})\s*[-.,]?\s*(fe[mr]en[iil]n[oae]|masculino|mujer|hombre)\b/i);
+  if(m){let before=m[1].trim(),height=before.match(/(\d{1,3}(?:[.,]\d+)?)\s*(?:cm|cem|c[men])\s*$/i);
+    if(height){const h=Number(height[1].replace(",","."));if(valid("height",h))out.height=String(h);before=before.slice(0,height.index).trim();}
+    before=before.replace(/[\d.,;:]+$/g,"").trim();if(/^[\p{L}][\p{L}\s.'’-]{2,78}$/u.test(before)&&before.includes(" "))out.name=before;
+    if(valid("age",m[2]))out.age=m[2];out.sex=/^fe|mujer/i.test(m[3])?"m":"h";
+  }
+ }
+ for(const [key,zone] of [["weight","WEIGHT"],["musclekg","MUSCLEKG"],["fatkg","FATKG"],["fat","FAT"],["bmi","BMI"],["lean","LEAN"],["bmr","BMR"],["visceral","VISCERAL"]])zoneNumber(key,zone);
+ for(const [key,zone] of [["weight","HISTORYWEIGHT"],["musclekg","HISTORYMUSCLE"],["fat","HISTORYFAT"]])if(!out[key])zoneNumber(key,zone);
+ if((zones.HEADER||backup.HEADER)&&out.weight&&out.fatkg){const derived=Math.round(Number(out.fatkg)/Number(out.weight)*1000)/10;if(valid("fat",derived)&&(!out.fat||Math.abs(Number(out.fat)-derived)>1))out.fat=String(derived);}
+ if((zones.HEADER||backup.HEADER)&&out.weight&&out.bmi&&!out.height){const h=Math.round(Math.sqrt(Number(out.weight)/Number(out.bmi))*100);if(valid("height",h))out.height=String(h);}
  return out;
 }
 const $=id=>document.getElementById(id);
@@ -91,6 +109,8 @@ global.IronClanBio={parse,comparison,reset};
 if(typeof document==="undefined")return;
 const review=$("bio-review");if(!review)return;
 const container=$("bio-fields");
+const pasteButton=el("button","PEGAR DATOS DEL INFORME");pasteButton.type="button";pasteButton.className="secondary";$("bio-scan").insertAdjacentElement("afterend",pasteButton);
+pasteButton.onclick=()=>{reset();review.classList.remove("hidden");fill({});$("bio-text").closest("details").open=true;status("Pega el texto del informe y pulsa Volver a extraer campos. También puedes editar la ficha de revisión.");$("bio-text").focus();};
 for(const [key,label,type,min,max] of specs){const div=el("div"),lab=el("label",label);lab.htmlFor="bio-"+key;let inp=el(type==="select"?"select":"input");inp.id="bio-"+key;
  if(type==="select"){[["","Sin identificar"],["h","Hombre"],["m","Mujer"]].forEach(([v,t])=>{const o=el("option",t);o.value=v;inp.append(o);});}else{inp.type=type;if(type==="number"){inp.min=min;inp.max=max;inp.step=key==="age"?"1":"0.1";}if(type==="text")inp.maxLength=80;}
  div.append(lab,inp);container.append(div);
@@ -103,14 +123,64 @@ function loadOCR(){
  if(!loading)loading=new Promise((resolve,reject)=>{const script=el("script");script.src="https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js";script.onload=()=>resolve(global.Tesseract);script.onerror=()=>{script.remove();loading=null;reject(Error("No se pudo cargar el motor OCR."));};document.head.append(script);});
  return loading;
 }
+function fitmaoMontage(source,tsv,alternate=false){
+ if(!source?.getContext||!tsv)return null;
+ const words=tsv.split(/\r?\n/).map(l=>l.split("\t")).filter(c=>c.length>=12&&c[0]==="5").map(c=>({x:+c[6],y:+c[7],w:+c[8],h:+c[9],t:norm(c.slice(11).join("\t"))}));
+ const title=words.find(w=>/^informe$/.test(w.t)&&w.x<source.width*.25&&w.y<source.height*.35);
+ const components=words.find(w=>/^componentes$/.test(w.t)&&w.y<source.height*.35&&w.x<source.width*.3);
+ const top=title||components;
+ const history=words.find(w=>/^cambio$/.test(w.t)&&top&&w.y>top.y&&w.x<source.width*.25);
+ const impedance=words.find(w=>/^impedancia$/.test(w.t)&&top&&w.y>top.y&&w.x>source.width*.5);
+ if(!top||!history||!impedance)return null;
+ const sx=(impedance.x-history.x)/(402-38.7),sy=(history.y-top.y)/(742.3-(title?87:109));
+ if(!(sx>0&&sy>0&&sx/sy>.65&&sx/sy<1.5))return null;
+ const originX=history.x-(38.7-29)*sx,originY=top.y-((title?87:109)-87)*sy;
+ const px=x=>Math.round(originX+(x-29)*sx),py=y=>Math.round(originY+(y-87)*sy);
+ const src=source.getContext("2d",{willReadFrequently:true}),image=src.getImageData(0,0,source.width,source.height),data=image.data;
+ function dark(x,y){let i=(y*source.width+x)*4;return .299*data[i]+.587*data[i+1]+.114*data[i+2]<65;}
+ function bar(y1,y2){
+   let best={len:0,x:0,y:0};
+   for(let y=Math.max(0,py(y1));y<Math.min(source.height,py(y2));y++){
+     let start=-1;for(let x=Math.max(0,px(100));x<Math.min(source.width,px(382));x++){
+       if(dark(x,y)){if(start<0)start=x;}else if(start>=0){if(x-start>best.len)best={len:x-start,x,y};start=-1;}
+     }
+   }
+   if(best.len<20*sx)return null;
+   let x=29+(best.x-originX)/sx,y=87+(best.y-originY)/sy;
+   return [x+1,y-7,Math.min(382,x+36),y+9];
+ }
+ const regions=[["HEADER",[27,153,380,179]],["WEIGHT",bar(398,412)],["MUSCLEKG",bar(425,438)],["FATKG",bar(451,465)],["FAT",bar(545,559)],["BMI",bar(518,532)],["LEAN",[261,288,309,306]],["BMR",[495,267,526,284]],["VISCERAL",[500,308,522,322]],["HISTORYWEIGHT",[111,784,136,801]],["HISTORYMUSCLE",[111,815,136,832]],["HISTORYFAT",[111,847,136,865]]];
+ const montage=el("canvas");montage.width=2050;montage.height=regions.length*100;const ctx=montage.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,montage.width,montage.height);
+ ctx.font="32px Arial";ctx.textBaseline="middle";
+ regions.forEach(([label,box],i)=>{
+   if(!box)return;const [x1,y1,x2,y2]=box;let x=px(x1),y=py(y1),w=px(x2)-x,h=py(y2)-y;
+   if(x<0||y<0||x+w>source.width||y+h>source.height||w<=0||h<=0)return;
+   const c=el("canvas");c.width=Math.round((x2-x1)*4);c.height=Math.round((y2-y1)*4);
+   const cc=c.getContext("2d");cc.fillStyle="#fff";cc.fillRect(0,0,c.width,c.height);cc.drawImage(source,x,y,w,h,0,0,c.width,c.height);
+   if(label!=="HEADER"){
+    const pixels=cc.getImageData(0,0,c.width,c.height),d=pixels.data;let low=255,high=0;
+    for(let k=0;k<d.length;k+=4){const v=Math.round(.299*d[k]+.587*d[k+1]+.114*d[k+2]);low=Math.min(low,v);high=Math.max(high,v);}
+    for(let k=0;k<d.length;k+=4){const v=Math.round(.299*d[k]+.587*d[k+1]+.114*d[k+2]);const scaled=high>low?Math.round((v-low)*255/(high-low)):v;const val=alternate?(scaled>175?255:0):scaled;d[k]=d[k+1]=d[k+2]=val;}cc.putImageData(pixels,0,0);
+   }
+   ctx.fillStyle="#000";ctx.fillText((alternate?"FIT2_":"FIT_")+label+":",5,i*100+50);ctx.drawImage(c,430,i*100+(100-c.height)/2);
+ });
+ return montage;
+}
 async function recognize(source,token){
  const T=await loadOCR();if(token!==cancel)return "";
  const worker=await T.createWorker("spa+eng",1,{logger:m=>{if(token===cancel&&m.status==="recognizing text")status("Reconociendo texto… "+Math.round(m.progress*100)+"%");}});
- try{await worker.setParameters({tessedit_pageseg_mode:"3"});const main=(await worker.recognize(source)).data.text;if(Object.keys(parse(main)).length>=7)return main;await worker.setParameters({tessedit_pageseg_mode:"11"});const sparse=(await worker.recognize(source)).data.text;return main+"\n"+sparse;}finally{await worker.terminate();}
+ try{
+   await worker.setParameters({tessedit_pageseg_mode:"3"});const first=(await worker.recognize(source,{}, {text:true,tsv:true})).data;let main=first.text;
+   let allTSV=first.tsv;let montage=fitmaoMontage(source,allTSV);
+   if(!montage&&token===cancel&&Object.keys(parse(main)).length<9){await worker.setParameters({tessedit_pageseg_mode:"11"});const second=(await worker.recognize(source,{}, {text:true,tsv:true})).data;main+="\n"+second.text;allTSV=first.tsv+"\n"+second.tsv;montage=fitmaoMontage(source,allTSV);}
+   if(montage&&token===cancel){status("Leyendo las tablas Fitmao…");await worker.setParameters({tessedit_pageseg_mode:"6"});const zones=(await worker.recognize(montage)).data.text;main+="\n"+zones.replace(/FIT[\s_-]*/gi,"FIT_");const parsed=parse(main);if(!parsed.weight||!parsed.fat||!parsed.musclekg||!parsed.visceral){const alternate=fitmaoMontage(source,allTSV,true);if(alternate){const extra=(await worker.recognize(alternate)).data.text;main+="\n"+extra.replace(/FIT2[\s_-]*/gi,"FIT2_");}}}
+   if(!parse(main).visceral&&token===cancel){await worker.setParameters({tessedit_pageseg_mode:"11"});const sparse=(await worker.recognize(source)).data.text;main+="\n"+sparse;}
+   return main;
+ }finally{await worker.terminate();}
 }
 async function imageCanvas(file){
  const url=URL.createObjectURL(file);
- try{const img=new Image();img.src=url;await img.decode();const scale=Math.min(3,2400/Math.max(img.naturalWidth,img.naturalHeight));const c=el("canvas");c.width=Math.round(img.naturalWidth*scale);c.height=Math.round(img.naturalHeight*scale);const ctx=c.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);return c;}finally{URL.revokeObjectURL(url);}
+ try{const img=new Image();img.src=url;await img.decode();const scale=Math.min(3,3200/Math.max(img.naturalWidth,img.naturalHeight));const c=el("canvas");c.width=Math.round(img.naturalWidth*scale);c.height=Math.round(img.naturalHeight*scale);const ctx=c.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);return c;}finally{URL.revokeObjectURL(url);}
 }
 async function pdfText(file,token){
  const base="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/";
@@ -134,7 +204,7 @@ $("bio-scan").onclick=async()=>{
  const preview=$("bio-preview");preview.replaceChildren();if(previewURL)URL.revokeObjectURL(previewURL);previewURL="";
  if(!pdf){previewURL=URL.createObjectURL(file);const img=el("img");img.src=previewURL;img.alt="Vista previa del informe seleccionado";img.style.cssText="max-width:100%;max-height:320px;object-fit:contain;display:block;margin:auto";preview.append(img);}
  status("Preparando lector local…");
- try{const raw=pdf?await pdfText(file,token):await recognize(await imageCanvas(file),token);if(token!==cancel)return;$("bio-text").value=raw;const result=parse(raw);fill(result);review.classList.remove("hidden");status(Object.keys(result).length+" campos detectados. Revisa y corrige los datos antes de aplicar."+(pdf?" Se procesan hasta tres páginas.":""));}
+ try{const raw=pdf?await pdfText(file,token):await recognize(await imageCanvas(file),token);if(token!==cancel)return;$("bio-text").value=raw;const result=parse(raw);fill(result);review.classList.remove("hidden");status(Object.keys(result).length+" campos detectados. Revisa y corrige los datos antes de aplicar. Si faltan lecturas claras, la talla puede estimarse con peso e IMC y la grasa % con masa grasa y peso. Comprueba cada valor en el informe."+(pdf?" Se procesan hasta tres páginas.":""));}
  catch(e){if(token===cancel){fill({});review.classList.remove("hidden");status("No se pudo leer automáticamente. Puedes ingresar los datos en la revisión o probar una captura más nítida con conexión.");}}
  finally{if(token===cancel)$("bio-scan").disabled=false;}
 };
@@ -147,7 +217,7 @@ $("bio-apply").onclick=()=>{
  if(!Object.values(data).some(Boolean)){status("Completa al menos un dato.");return;}
  const old=$("sp-name").value.trim();
  if(old&&data.name&&norm(old)!==norm(data.name)){status("El nombre no coincide con la ficha. Abre el cliente correcto o crea uno nuevo y vuelve a importar.");return;}
- if(!old){for(const key of ["name","age","sex","height","weight"])$("sp-"+key).value=data[key]||"";}
+ if(!old){const needed=["name","age","sex","height","weight"].filter(k=>!data[k]);if(needed.length){status("Antes de aplicar una ficha nueva, completa los datos básicos que faltan: "+needed.map(k=>specs.find(s=>s[0]===k)[1]).join(", ")+".");return;}for(const key of ["name","age","sex","height","weight"])$("sp-"+key).value=data[key];}
  else{for(const key of ["age","sex","height","weight"])if(data[key])$("sp-"+key).value=data[key];}
  // Replace the assessment as a whole. Missing readings are not silently carried forward.
  for(const key of ["date","fat","visceral","muscle","musclekg","fatkg","lean","bmr","bmi"])$("sp-"+key).value=data[key];
