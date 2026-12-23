@@ -112,6 +112,7 @@ button.secondary{background:#222;color:#fff;border:1px solid #3c3c3c}
   .note,.macro span,.stat small{color:#444}
 }
 </style>
+<link rel="stylesheet" href="smart-plan.css">
 </head>
 <body>
 <header class="shell">
@@ -124,6 +125,7 @@ button.secondary{background:#222;color:#fff;border:1px solid #3c3c3c}
   <div class="nav-inner">
     <button class="active" data-section="inicio">Inicio</button>
     <button data-section="macros">Macros</button>
+    <button data-section="smartplan">Smart Plan</button>
     <button data-section="imc">IMC</button>
     <button data-section="agua">Agua</button>
     <button data-section="rm">1RM</button>
@@ -150,6 +152,7 @@ button.secondary{background:#222;color:#fff;border:1px solid #3c3c3c}
 
     <h2 style="margin-top:22px">Herramientas</h2>
     <div class="tool-grid">
+      <div class="tool" data-open="smartplan"><div class="icon">📋</div><h3>Smart Plan</h3><p>Genera rutina y guía nutricional sincronizadas desde un solo perfil.</p></div>
       <div class="tool" data-open="macros"><div class="icon">🧮</div><h3>Calorías y macros</h3><p>Proteínas, grasas, carbohidratos, fibra, agua y reparto por comidas.</p></div>
       <div class="tool" data-open="imc"><div class="icon">📏</div><h3>Índice de masa corporal</h3><p>Calcula tu IMC y consulta una clasificación orientativa.</p></div>
       <div class="tool" data-open="agua"><div class="icon">💧</div><h3>Hidratación diaria</h3><p>Estima tu consumo de agua según peso, actividad y clima.</p></div>
@@ -283,12 +286,54 @@ button.secondary{background:#222;color:#fff;border:1px solid #3c3c3c}
       </div>
     </div>
   </section>
+<section id="smartplan" class="section">
+  <div class="smart-intro"><span class="smart-kicker">IRON CLAN CREW</span><h2>Smart Plan</h2><p class="note">Un perfil, dos planes coordinados. Genera una rutina editable de 8–12 semanas y una guía de alimentación educativa por día.</p></div>
+  <div class="two-col">
+    <form class="card no-print" id="sp-form">
+      <h3>Perfil del cliente</h3>
+      <button type="button" id="sp-import" class="secondary">USAR MI PERFIL DE MACROS</button>
+      <div class="row"><div><label for="sp-name">Nombres y apellidos</label><input id="sp-name" maxlength="80" required autocomplete="off"></div><div><label for="sp-age">Edad (adultos)</label><input id="sp-age" type="number" min="18" max="90" required value="35"></div></div>
+      <div class="row"><div><label for="sp-sex">Sexo (referencia del cálculo)</label><select id="sp-sex"><option value="h">Hombre</option><option value="m">Mujer</option></select></div><div><label for="sp-weight">Peso (kg)</label><input id="sp-weight" type="number" min="35" max="250" step="0.1" required value="75"></div></div>
+      <div class="row"><div><label for="sp-height">Estatura (cm)</label><input id="sp-height" type="number" min="130" max="220" required value="172"></div><div><label for="sp-activity">Actividad total habitual</label><select id="sp-activity"><option value="1.375">Ligera</option><option value="1.55" selected>Moderada</option><option value="1.725">Alta</option></select></div></div>
+      <label for="sp-goal">Objetivo</label><select id="sp-goal"><option value="ganar">Ganar masa muscular</option><option value="recomposicion">Perder grasa y ganar músculo</option><option value="perder">Perder grasa</option><option value="mantener">Mantener</option><option value="rendimiento">Mejorar rendimiento</option></select>
+      <div class="row"><div><label for="sp-level">Nivel</label><select id="sp-level"><option value="inicial">Principiante</option><option value="medio" selected>Intermedio</option><option value="avanzado">Avanzado</option></select></div><div><label for="sp-weeks">Vigencia de rutina</label><select id="sp-weeks"><option value="8">8 semanas</option><option value="10">10 semanas</option><option value="12" selected>12 semanas</option></select></div></div>
+      <fieldset class="smart-days"><legend>Días que entrena (marca los días reales)</legend>
+        <label><input type="checkbox" value="0" checked> Lun</label><label><input type="checkbox" value="1" checked> Mar</label><label><input type="checkbox" value="2" checked> Mié</label><label><input type="checkbox" value="3" checked> Jue</label><label><input type="checkbox" value="4" checked> Vie</label><label><input type="checkbox" value="5"> Sáb</label><label><input type="checkbox" value="6"> Dom</label>
+      </fieldset>
+      <div class="row"><div><label for="sp-time">Hora de inicio</label><input id="sp-time" type="time" value="16:00" required></div><div><label for="sp-minutes">Duración (minutos)</label><input id="sp-minutes" type="number" min="30" max="120" required value="75"></div></div>
+      <label for="sp-food">Alimentos que no consume (separados por coma)</label><input id="sp-food" maxlength="120" placeholder="Ej. plátano, avena">
+      <label for="sp-risk">¿Lesión, embarazo, enfermedad, alergia o indicación clínica?</label><select id="sp-risk" required><option value="">Selecciona</option><option value="no">No, adulto sano</option><option value="si">Sí / no se ha confirmado</option></select>
+      <details class="smart-details"><summary>Informe del nutricionista (opcional)</summary><div class="row"><div><label for="sp-fat">Grasa corporal (%)</label><input id="sp-fat" type="number" min="1" max="75" step=".1"></div><div><label for="sp-muscle">Músculo (%)</label><input id="sp-muscle" type="number" min="1" max="75" step=".1"></div></div><label for="sp-nutri">Indicaciones profesionales (opcional)</label><textarea id="sp-nutri" rows="3" maxlength="450" placeholder="Información recibida del nutricionista. No se interpreta ni sustituye su prescripción."></textarea></details>
+      <button class="primary" type="submit">GENERAR PLANES SINCRONIZADOS</button>
+      <button type="button" id="sp-refresh-nutrition" class="secondary hidden">ACTUALIZAR SOLO NUTRICIÓN</button>
+      <p id="sp-error" class="error hidden" role="alert"></p>
+    </form>
+    <div class="card" id="sp-output" aria-live="polite">
+      <h3 class="accent">Plan del cliente</h3>
+      <p class="note">Completa el perfil para generar una planificación y sus opciones alimentarias. No se necesitan porcentajes de grasa ni músculo.</p>
+      <div id="sp-summary"></div>
+      <div id="sp-actions" class="hidden no-print">
+        <div class="row"><button class="secondary" type="button" id="sp-save">GUARDAR EN ESTE DISPOSITIVO</button><button class="secondary" type="button" id="sp-clear">BORRAR PLAN GUARDADO</button></div>
+        <label for="sp-day">Día a consultar</label><select id="sp-day"></select>
+        <p id="sp-status" class="note" role="status"></p>
+      </div>
+      <div id="sp-day-view"></div>
+      <div class="row no-print hidden" id="sp-export">
+        <button class="primary" type="button" id="sp-training-pdf">PDF RUTINA</button>
+        <button class="primary" type="button" id="sp-nutrition-pdf">PDF NUTRICIÓN</button>
+      </div>
+      <p class="note">Propuesta para adultos sanos. El entrenador revisa la rutina; el nutricionista valida el plan alimentario. No almacenes datos de clientes sin su autorización.</p>
+    </div>
+  </div>
+</section>
 </main>
 
 <div class="footer">IRON CLAN CREW · DISCIPLINA REAL</div>
 
 <script src="pdf-lib.min.js" defer></script>
 <script src="plan-pdf.js" defer></script>
+<script src="smart-catalog.js" defer></script>
+<script src="smart-plan.js" defer></script>
 <script>
 (function(){
 "use strict";
