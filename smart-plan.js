@@ -134,8 +134,8 @@ global.IronClanSmartCore=Core;
 if(typeof document==="undefined")return;
 const $=id=>document.getElementById(id), form=$("sp-form");
 if(!form)return;
-const output=$("sp-day-view"), key="ironClanSmartPlanV1";
-let plan=null, selectedDay=0, dirty=false;
+const output=$("sp-day-view"), clientsAPI=global.IronClanClients;
+let plan=null, selectedDay=0, dirty=false, currentId=null, baseline=null, openedHistory=false;
 const create=(tag,text,cls)=>{let el=document.createElement(tag);if(text!=null)el.textContent=text;if(cls)el.className=cls;return el;};
 const append=(el,...children)=>{children.forEach(c=>el.append(c));return el;};
 const val=id=>$(id).value, num=id=>Number(val(id));
@@ -156,9 +156,15 @@ $("sp-refresh-nutrition").onclick=()=>{
  }
  plan.profile=p;plan.nutritionReviewed=new Date().toISOString();dirty=false;$("sp-error").classList.add("hidden");render();note("Nutrición actualizada sin alterar ejercicios, series, RIR ni descansos.");
 };
-form.addEventListener("submit",e=>{e.preventDefault();let p=readProfile();try{plan=makePlan(p);dirty=false;selectedDay=p.days[0];$("sp-error").classList.add("hidden");render();}catch(err){$("sp-error").textContent=err.message;$("sp-error").classList.remove("hidden");}});
+form.addEventListener("submit",e=>{e.preventDefault();let p=readProfile();try{
+ const generated=makePlan(p);
+ // A different name starts a separate client; never overwrite another person's ficha.
+ if(currentId&&plan&&p.name!==plan.profile.name){currentId=null;baseline=null;openedHistory=false;}
+ plan=generated;dirty=false;selectedDay=p.days[0];$("sp-error").classList.add("hidden");render();
+ }catch(err){$("sp-error").textContent=err.message;$("sp-error").classList.remove("hidden");}});
 function render(){
  let p=plan.profile, sum=$("sp-summary");sum.replaceChildren();$("sp-refresh-nutrition").classList.remove("hidden");
+ $("sp-client-context").textContent=openedHistory?"Versión anterior abierta. Si guardas, se conserva el historial.":currentId?"Ficha existente · guarda para registrar cambios.":"Nueva ficha · guarda para añadirla a Mis clientes.";
  append(sum,create("p",p.name+" · "+p.age+" años · "+p.weight+" kg · "+p.height+" cm", "note"));
  let stats=create("div",null,"smart-summary");
  [["Objetivo",GOALS[p.goal]],["Rutina",p.weeks+" semanas"],["Entrenamiento",p.days.length+" días/semana"],["Nutrición","Revisión a 30 días"]].forEach(([a,b])=>append(stats,append(create("div",null,"stat"),create("small",a),create("strong",b))));
@@ -211,9 +217,68 @@ function renderNutrition(day){
  }
  box.append(create("p","Elige una opción por momento. Pesos cocidos o alimento listo para comer. Son ejemplos parciales que no garantizan cubrir toda la energía necesaria; adapta porciones, colaciones e hidratación según apetito, carga y evaluación del nutricionista.","note"));
 }
-$("sp-save").onclick=()=>{if(!plan||dirty)return;try{localStorage.setItem(key,JSON.stringify(plan));note("Plan guardado localmente en este dispositivo. Guardar de nuevo reemplaza esta ficha.");}catch(e){note("No se pudo guardar localmente.");}};
-$("sp-clear").onclick=()=>{try{localStorage.removeItem(key);note("Plan guardado eliminado del dispositivo. La vista actual permanece.");}catch(e){note("No se pudo eliminar el plan guardado.");}};
-try{let saved=JSON.parse(localStorage.getItem(key)||"null");if(saved&&saved.version===1&&!validate(saved.profile)&&saved.schedule.length===7&&saved.schedule.every(d=>Array.isArray(d.exercises)&&d.exercises.every(validateExercise))){plan=saved;populate(saved.profile);selectedDay=saved.profile.days[0];render();}}catch(e){}
+function validPlan(value){
+ try{return !!(value&&value.version===1&&!validate(value.profile)&&Array.isArray(value.schedule)&&value.schedule.length===7&&value.schedule.every(d=>Array.isArray(d.exercises)&&d.exercises.every(validateExercise)));}catch(e){return false;}
+}
+function dateLabel(value){if(!value)return "No registrada";let d=new Date(value);return Number.isFinite(d.getTime())?d.toLocaleDateString("es-PE",{day:"2-digit",month:"2-digit",year:"numeric"}):"No registrada";}
+function goSection(section){document.querySelector('.nav button[data-section="'+section+'"]').click();}
+function unsaved(){return dirty||!!(plan&&JSON.stringify(plan)!==baseline);}
+function canLeave(){return !unsaved()||global.confirm("Tienes cambios sin guardar. ¿Abrir otra ficha y descartar esos cambios?");}
+function openRecord(record,version=null,initial=false){
+ const chosen=version?version.plan:record.plan;
+ if(!validPlan(chosen)){ $("clients-status").textContent="Esta versión necesita revisión antes de abrirla.";return;}
+ if(!initial&&!canLeave())return;
+ currentId=record.id;plan=clientsAPI.clone(chosen);baseline=JSON.stringify(record.plan);openedHistory=!!version;dirty=false;selectedDay=plan.profile.days[0];
+ populate(plan.profile);$("sp-error").classList.add("hidden");render();
+ if(!initial){goSection("smartplan");note(version?"Versión anterior abierta; todavía no se ha modificado la ficha vigente.":"Ficha recuperada de Mis clientes.");}
+}
+function newClient(){
+ if(!canLeave())return;
+ plan=null;currentId=null;baseline=null;openedHistory=false;dirty=false;selectedDay=0;form.reset();
+ $("sp-client-context").textContent="Nueva ficha, todavía no guardada."; $("sp-refresh-nutrition").classList.add("hidden");
+ $("sp-error").classList.add("hidden");$("sp-summary").replaceChildren();output.replaceChildren();$("sp-actions").classList.add("hidden");$("sp-export").classList.add("hidden");note("");goSection("smartplan");
+}
+function renderDirectory(){
+ const list=$("clients-list"),status=$("clients-status");list.replaceChildren();
+ let data;try{data=clientsAPI.read(localStorage);if(!data)throw Error("Directorio no inicializado.");}
+ catch(e){$("clients-count").textContent="Mis clientes";status.textContent=e.message;list.append(create("div","No se ha podido abrir el directorio. Los archivos anteriores se conservan.","client-empty"));return;}
+ const records=[...data.clients].sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
+ $("clients-count").textContent=records.length+" "+(records.length===1?"cliente guardado":"clientes guardados");
+ let search=norm($("clients-search").value.trim()),matches=records.filter(r=>norm(r.plan.profile.name).includes(search));
+ if(!matches.length){list.append(create("div",records.length?"No hay clientes que coincidan con la búsqueda.":"Aún no tienes clientes guardados. Crea una ficha en Smart Plan y pulsa Guardar cliente.","client-empty"));return;}
+ for(const record of matches){
+  let p=record.plan.profile,dates=clientsAPI.dates(record.plan),card=create("article",null,"client-item"),meta=create("div",null,"client-meta");
+  append(card,create("h3",p.name),create("p",p.age+" años · "+p.weight+" kg · "+p.height+" cm","note"));
+  [GOALS[p.goal]||p.goal,p.days.length+" días/semana",p.weeks+" semanas",LEVELS[p.level]||p.level].forEach(t=>meta.append(create("span",t)));card.append(meta);
+  let schedule=create("div",null,"client-dates");
+  append(schedule,append(create("div"),create("strong","Rutina vigente"),create("span",dateLabel(dates.trainingStart)+" — "+dateLabel(dates.trainingEnd))),append(create("div"),create("strong","Revisión nutricional"),create("span",dateLabel(dates.nutritionReview)+(dates.nutritionReview&&new Date(dates.nutritionReview)<=new Date()?" · Pendiente":""))));card.append(schedule);
+  let actions=create("div",null,"client-actions"),open=create("button","ABRIR FICHA","primary"),del=create("button","Eliminar ficha","smart-small client-delete");
+  open.type=del.type="button";open.onclick=()=>openRecord(record);
+  del.onclick=()=>{
+   if(!global.confirm("¿Eliminar de este dispositivo a "+record.plan.profile.name+" y su historial? Esta acción no se puede deshacer."))return;
+   try{clientsAPI.remove(localStorage,record.id);if(currentId===record.id){currentId=null;baseline=null;openedHistory=false;$("sp-client-context").textContent="Ficha eliminada del directorio. Si guardas esta vista, se creará una nueva ficha.";}renderDirectory();status.textContent="Ficha eliminada del directorio local.";}catch(e){status.textContent="No se pudo eliminar: "+e.message;}
+  };
+  append(actions,open,del);card.append(actions);
+  let history=create("details",null,"client-history");history.append(create("summary","Historial ("+record.history.length+" "+(record.history.length===1?"versión anterior":"versiones anteriores")+")"));
+  if(!record.history.length)history.append(create("p","Las versiones anteriores se guardarán automáticamente cuando actualices esta ficha.","note"));
+  record.history.forEach((v,i)=>{let row=create("div",null,"history-row"),btn=create("button","ABRIR VERSIÓN","smart-small");btn.type="button";btn.onclick=()=>openRecord(record,v);append(row,create("span",dateLabel(v.savedAt)+" · "+(GOALS[v.plan.profile.goal]||v.plan.profile.goal)+" · "+v.plan.profile.weight+" kg"),btn);history.append(row);});card.append(history);
+  list.append(card);
+ }
+}
+$("sp-save").onclick=()=>{
+ if(!plan||dirty)return;
+ if(!validPlan(plan)){note("Revisa la ficha y los ejercicios antes de guardar.");return;}
+ try{let record=clientsAPI.save(localStorage,currentId,plan);currentId=record.id;baseline=JSON.stringify(record.plan);openedHistory=false;$("sp-client-context").textContent="Ficha guardada · "+record.plan.profile.name;renderDirectory();note("Cliente guardado. Puedes recuperarlo en Mis clientes.");}
+ catch(e){note("No se pudo guardar. No se modificaron tus fichas anteriores. "+e.message);}
+};
+$("clients-new").onclick=newClient;$("sp-new").onclick=newClient;
+$("sp-directory").onclick=()=>{renderDirectory();goSection("clientes");};
+$("sp-view-clients").onclick=()=>{renderDirectory();goSection("clientes");};
+$("clients-search").addEventListener("input",renderDirectory);
+document.querySelector('.nav button[data-section="clientes"]').addEventListener("click",renderDirectory);
+document.querySelectorAll('[data-open="clientes"]').forEach(el=>el.addEventListener("click",renderDirectory));
+try{let data=clientsAPI.init(localStorage,validPlan);renderDirectory();if(data.clients.length===1){openRecord(data.clients[0],null,true);}}
+catch(e){$("clients-status").textContent=e.message;renderDirectory();}
 function clean(s){return String(s??"").normalize("NFC").replace(/[^\x20-\x7E\xA0-\xFF–—’‘“”]/gu," ").replace(/\s+/g," ").trim();}
 async function pdfFor(plan,kind){
  if(!global.PDFLib)throw Error("PDF no disponible; recarga la app.");
