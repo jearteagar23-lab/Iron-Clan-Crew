@@ -126,6 +126,7 @@ button.secondary{background:#222;color:#fff;border:1px solid #3c3c3c}
     <button class="active" data-section="inicio">Inicio</button>
     <button data-section="macros">Macros</button>
     <button data-section="smartplan">Smart Plan</button>
+    <button data-section="clientes">Mis clientes</button>
     <button data-section="imc">IMC</button>
     <button data-section="agua">Agua</button>
     <button data-section="rm">1RM</button>
@@ -152,6 +153,7 @@ button.secondary{background:#222;color:#fff;border:1px solid #3c3c3c}
 
     <h2 style="margin-top:22px">Herramientas</h2>
     <div class="tool-grid">
+      <div class="tool" data-open="clientes"><div class="icon">👥</div><h3>Mis clientes</h3><p>Consulta fichas, planes vigentes e historial guardado.</p></div>
       <div class="tool" data-open="smartplan"><div class="icon">📋</div><h3>Smart Plan</h3><p>Genera rutina y guía nutricional sincronizadas desde un solo perfil.</p></div>
       <div class="tool" data-open="macros"><div class="icon">🧮</div><h3>Calorías y macros</h3><p>Proteínas, grasas, carbohidratos, fibra, agua y reparto por comidas.</p></div>
       <div class="tool" data-open="imc"><div class="icon">📏</div><h3>Índice de masa corporal</h3><p>Calcula tu IMC y consulta una clasificación orientativa.</p></div>
@@ -286,11 +288,21 @@ button.secondary{background:#222;color:#fff;border:1px solid #3c3c3c}
       </div>
     </div>
   </section>
+<section id="clientes" class="section">
+  <div class="smart-intro"><span class="smart-kicker">IRON CLAN CREW</span><h2>Mis clientes</h2><p class="note">Abre cualquier ficha guardada para consultar, editar o exportar sus planes.</p></div>
+  <div class="card no-print">
+    <div class="clients-toolbar"><div><h3 id="clients-count">Clientes guardados</h3><p class="note">Guardado privado en el navegador de este dispositivo. No se sincroniza con otros equipos.</p></div><button type="button" id="clients-new" class="primary">+ NUEVO CLIENTE</button></div>
+    <label for="clients-search">Buscar cliente</label><input id="clients-search" type="search" placeholder="Nombre o apellido" autocomplete="off">
+    <p id="clients-status" class="note" role="status"></p>
+    <div id="clients-list" class="clients-list"></div>
+    <p class="note">Solo registra información con autorización del cliente. Si borras los datos del navegador o cambias de dispositivo, estas fichas no estarán disponibles. Conserva los PDF que necesites.</p>
+  </div>
+</section>
 <section id="smartplan" class="section">
   <div class="smart-intro"><span class="smart-kicker">IRON CLAN CREW</span><h2>Smart Plan</h2><p class="note">Un perfil, dos planes coordinados. Genera una rutina editable de 8–12 semanas y una guía de alimentación educativa por día.</p></div>
   <div class="two-col">
     <form class="card no-print" id="sp-form">
-      <h3>Perfil del cliente</h3>
+      <h3>Perfil del cliente</h3><div class="clients-inline"><button type="button" id="sp-directory" class="secondary">MIS CLIENTES</button><button type="button" id="sp-new" class="secondary">+ NUEVO</button></div><p id="sp-client-context" class="note">Nueva ficha, todavía no guardada.</p>
       <button type="button" id="sp-import" class="secondary">USAR MI PERFIL DE MACROS</button>
       <div class="row"><div><label for="sp-name">Nombres y apellidos</label><input id="sp-name" maxlength="80" required autocomplete="off"></div><div><label for="sp-age">Edad (adultos)</label><input id="sp-age" type="number" min="18" max="90" required value="35"></div></div>
       <div class="row"><div><label for="sp-sex">Sexo (referencia del cálculo)</label><select id="sp-sex"><option value="h">Hombre</option><option value="m">Mujer</option></select></div><div><label for="sp-weight">Peso (kg)</label><input id="sp-weight" type="number" min="35" max="250" step="0.1" required value="75"></div></div>
@@ -313,7 +325,7 @@ button.secondary{background:#222;color:#fff;border:1px solid #3c3c3c}
       <p class="note">Completa el perfil para generar una planificación y sus opciones alimentarias. No se necesitan porcentajes de grasa ni músculo.</p>
       <div id="sp-summary"></div>
       <div id="sp-actions" class="hidden no-print">
-        <div class="row"><button class="secondary" type="button" id="sp-save">GUARDAR EN ESTE DISPOSITIVO</button><button class="secondary" type="button" id="sp-clear">BORRAR PLAN GUARDADO</button></div>
+        <div class="row"><button class="secondary" type="button" id="sp-save">GUARDAR CLIENTE</button><button class="secondary" type="button" id="sp-view-clients">IR A MIS CLIENTES</button></div>
         <label for="sp-day">Día a consultar</label><select id="sp-day"></select>
         <p id="sp-status" class="note" role="status"></p>
       </div>
@@ -333,6 +345,7 @@ button.secondary{background:#222;color:#fff;border:1px solid #3c3c3c}
 <script src="pdf-lib.min.js" defer></script>
 <script src="plan-pdf.js" defer></script>
 <script src="smart-catalog.js" defer></script>
+<script src="smart-clients.js" defer></script>
 <script src="smart-plan.js" defer></script>
 <script>
 (function(){
